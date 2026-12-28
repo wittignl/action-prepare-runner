@@ -30,12 +30,12 @@ runs:
         sed -i '/use-node-version=.*/d' ./.npmrc
 
     - name: 'Install PNPM'
-      uses: pnpm/action-setup@v6.1.0
+      uses: pnpm/action-setup@v6.1.1
       with:
         run_install: false
 
     - name: 'Install Node.js'
-      uses: actions/setup-node@v7.1.0
+      uses: actions/setup-node@v7.2.0
       with:
         node-version: ${{ inputs.NODE_VERSION }}
         cache: 'pnpm'
