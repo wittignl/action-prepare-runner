@@ -1,13 +1,16 @@
 name: "Wittig - Prepare Runner"
 author: "info@wittig.nl"
-description: "-"
+description: "Check out the project and install its Node.js and pnpm dependencies"
 inputs:
   NODE_VERSION:
-    description: 'The version of Node.JS to install'
+    description: 'Node.js version to install when NODE_VERSION_FILE is omitted'
     required: false
     default: '22.14.0'
+  NODE_VERSION_FILE:
+    description: 'Read the Node.js version from a file such as package.json or .nvmrc'
+    required: false
   WITTIG_GITHUB_TOKEN:
-    description: 'The wittig NPM registry token to install @wittignl packages'
+    description: 'GitHub token for checkout and private @wittignl packages'
     required: true
 runs:
   using: "composite"
@@ -17,19 +20,16 @@ runs:
       with:
         submodules: true
         token: ${{ inputs.WITTIG_GITHUB_TOKEN }}
+        persist-credentials: false
 
-    - name: 'Prepare NPM registry for @wittignl packages'
+    - name: 'Remove legacy Node.js override'
       shell: bash
       run: |
-        echo "//npm.pkg.github.com/:_authToken=${{ inputs.WITTIG_GITHUB_TOKEN }}" >> ~/.npmrc
-        echo "@wittignl:registry=https://npm.pkg.github.com/" >> ~/.npmrc
+        if [[ -f .npmrc ]]; then
+          sed -i '/^[[:space:]]*use-node-version[[:space:]]*=/d' .npmrc
+        fi
 
-    - name: 'Remove use-node-version from .npmrc'
-      shell: bash
-      run: |
-        sed -i '/use-node-version=.*/d' ./.npmrc
-
-    - name: 'Install PNPM'
+    - name: 'Install pnpm'
       uses: pnpm/action-setup@v6.1.1
       with:
         run_install: false
@@ -37,10 +37,23 @@ runs:
     - name: 'Install Node.js'
       uses: actions/setup-node@v7.2.0
       with:
-        node-version: ${{ inputs.NODE_VERSION }}
+        node-version: ${{ inputs.NODE_VERSION_FILE == '' && inputs.NODE_VERSION || '' }}
+        node-version-file: ${{ inputs.NODE_VERSION_FILE }}
         cache: 'pnpm'
 
     - name: 'Install dependencies'
       shell: bash
+      env:
+        NODE_AUTH_TOKEN: ${{ inputs.WITTIG_GITHUB_TOKEN }}
       run: |
-        pnpm install --frozen-lockfile
+        auth_file=$(mktemp)
+        trap 'rm -f "$auth_file"' EXIT
+        cat > "$auth_file" <<'EOF'
+        @wittignl:registry=https://npm.pkg.github.com/
+        //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+        EOF
+        NPM_CONFIG_USERCONFIG="$auth_file" pnpm install --frozen-lockfile --ignore-scripts
+
+    - name: 'Build dependencies without registry credentials'
+      shell: bash
+      run: pnpm rebuild --pending
